@@ -65,3 +65,35 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --dir apps/desktop run typecheck
       - run: pnpm --dir apps/desktop run lint
+
+  just-check:
+    name: just check (static guards and code-health ratchet vs upstream main)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: git fetch origin ${{ env.BASE_SHA }}
+      - uses: ./.github/actions/setup-pm
+        id: setup
+        with:
+          cache-python: true
+      - name: Static guards (the set lint.yml runs)
+        run: just check --only footguns,detached-spawns,install-root,backend-imports,config-writers,config-readers,dotenv-readers,profile-create-entry,tool-discovery,packaged-imports,os-marker-fakes,desktop-design-tokens,shims
+      - name: Code-health ratchet against upstream main
+        run: just check --only health --base ${{ env.BASE_SHA }}
+
+  desktop-suite:
+    name: whole desktop vitest suite on the feature
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-pm
+        with:
+          toolchain: node
+      - run: pnpm install --frozen-lockfile
+      - name: vitest, every ui project test
+        working-directory: apps/desktop
+        run: pnpm exec vitest run --project ui --project ui-node
