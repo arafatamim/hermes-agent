@@ -1,0 +1,67 @@
+name: Verify nav alert (fork only)
+
+# Runs the desktop checks for feat/plugin-nav-alert on GitHub-hosted runners, since the project's
+# own CI needs Blacksmith runners a personal fork doesn't have. Not part of the PR branch.
+on:
+  push:
+    branches: [ci-verify-nav-alert]
+  workflow_dispatch:
+
+env:
+  FEATURE_SHA: 875b39d7b83b805fac3142d619ba6feb99cd4352
+  BASE_SHA: d569a99e186763c0fd318250a5d73068d910e828
+  TEST_FILES: >-
+    src/app/chat/sidebar/simplified-plugin-pages.test.tsx 
+
+jobs:
+  tests:
+    name: new tests on the feature
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-pm
+        with:
+          toolchain: node
+      - run: pnpm install --frozen-lockfile
+      - name: vitest on the touched suites
+        working-directory: apps/desktop
+        run: pnpm exec vitest run --project ui $TEST_FILES src/app/chat/sidebar/simplified-global-nav.test.tsx
+
+  red-on-base:
+    name: the new tests fail on upstream main
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE_SHA }}
+          fetch-depth: 0
+      - name: Bring only the new tests onto upstream main
+        run: |
+          git fetch origin $FEATURE_SHA
+          git checkout $FEATURE_SHA -- $(git diff --name-only $BASE_SHA $FEATURE_SHA | grep -E '\.test\.tsx?$')
+      - uses: ./.github/actions/setup-pm
+        with:
+          toolchain: node
+      - run: pnpm install --frozen-lockfile
+      - name: vitest must FAIL here
+        working-directory: apps/desktop
+        run: |
+          if pnpm exec vitest run --project ui $TEST_FILES; then
+            echo "::error::new tests PASS on upstream main, so they prove nothing"; exit 1
+          fi
+          echo "OK: they fail on upstream main, as they should"
+
+  typecheck-lint:
+    name: typecheck and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-pm
+        with:
+          toolchain: node
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir apps/desktop run typecheck
+      - run: pnpm --dir apps/desktop run lint
